@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SKETCH JUMP TUFF</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #050505; font-family: 'Courier New', monospace; color: #fff; }
+        canvas { display: block; touch-action: none; }
+        #menu { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.95); z-index: 100; }
+        .hidden { display: none !important; }
+        h1 { font-size: 50px; text-decoration: line-through; color: #f0f; transform: rotate(-2deg); margin: 0; }
+        .box { border: 4px solid #fff; padding: 20px; background: #000; box-shadow: 10px 10px 0px #444; width: 350px; text-align: center; }
+        .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 15px 0; }
+        button { background: #000; color: #fff; border: 2px solid #fff; padding: 10px; font-weight: bold; cursor: pointer; }
+        button.active { background: #fff; color: #000; box-shadow: 4px 4px 0px #f0f; }
+        .start-btn { width: 100%; font-size: 24px; background: #0ff; color: #000; border: none; margin-top: 15px; }
+    </style>
+</head>
+<body>
+
+    <div id="menu">
+        <h1>SKETCH JUMP TUFF</h1>
+        <div class="box">
+            <div class="grid">
+                <button class="active" onclick="setMode('floor', this)">FLOOR MODE</button>
+                <button onclick="setMode('fly', this)">FLY MODE</button>
+            </div>
+            <p>SELECT LEVEL</p>
+            <div class="grid">
+                <button class="active" onclick="setLevel(1, this)">01</button>
+                <button onclick="setLevel(2, this)">02</button>
+                <button onclick="setLevel(3, this)">03</button>
+            </div>
+            <div class="grid">
+                <button onclick="setColor('#0ff', this)" style="color:#0ff">CYAN</button>
+                <button onclick="setColor('#f0f', this)" style="color:#f0f">PINK</button>
+                <button onclick="setColor('#0f0', this)" style="color:#0f0">LIME</button>
+            </div>
+            <button class="start-btn" onclick="start()">SKETCH IT</button>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const menu = document.getElementById('menu');
+
+        let player = { x: 150, y: 0, w: 30, h: 30, v: 0, color: '#0ff', onGround: false };
+        let obs = [], gameRunning = false, isPressing = false;
+        let mode = 'floor', currentLvl = 1, speed = 8;
+        
+        const GRAVITY = 0.8;
+        const JUMP_FORCE = -14;
+        const FLY_THRUST = -1.3;
+
+        function setMode(m, b) { mode = m; updateActive(b); }
+        function setLevel(l, b) { currentLvl = l; updateActive(b); }
+        function setColor(c, b) { player.color = c; updateActive(b); }
+        function updateActive(btn) { 
+            [...btn.parentElement.children].forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+        }
+
+        function spawnLevel(lvl) {
+            obs = [];
+            const spacing = 400;
+            // Manual level patterns instead of random
+            const patterns = {
+                1: [ {type: 'spike', x: 600}, {type: 'block', x: 900, h: 100}, {type: 'spike', x: 1200} ],
+                2: [ {type: 'spike', x: 600}, {type: 'spike', x: 640}, {type: 'block', x: 1000, h: 150} ],
+                3: [ {type: 'block', x: 500, h: 200}, {type: 'spike', x: 800}, {type: 'spike', x: 840}, {type: 'spike', x: 880} ]
+            };
+            
+            patterns[lvl].forEach(p => obs.push({...p, w: 40}));
+        }
+
+        function start() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            player.y = canvas.height - 100;
+            player.v = 0;
+            speed = 8 + (currentLvl * 2);
+            spawnLevel(currentLvl);
+            menu.classList.add('hidden');
+            gameRunning = true;
+            loop();
+        }
+
+        function drawScribble(x1, y1, x2, y2, color) {
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 2 + Math.random() * 2;
+            ctx.beginPath();
+            let r = () => (Math.random() - 0.5) * 6;
+            ctx.moveTo(x1 + r(), y1 + r());
+            ctx.lineTo(x2 + r(), y2 + r());
+            ctx.stroke();
+        }
+
+        function drawSpike(x, y, color) {
+            drawScribble(x, y, x + 20, y - 40, color);
+            drawScribble(x + 20, y - 40, x + 40, y, color);
+            drawScribble(x, y, x + 40, y, color);
+        }
+
+        function loop() {
+            if(!gameRunning) return;
+            ctx.fillStyle = "#050505";
+            ctx.fillRect(0,0,canvas.width, canvas.height);
+
+            // Ground line
+            drawScribble(0, canvas.height - 70, canvas.width, canvas.height - 70, "#333");
+
+            // Physics Logic
+            if (mode === 'floor') {
+                player.v += GRAVITY;
+                if (isPressing && player.onGround) {
+                    player.v = JUMP_FORCE;
+                    player.onGround = false;
+                }
+            } else {
+                player.v += (isPressing ? FLY_THRUST : GRAVITY * 0.8);
+            }
+
+            player.y += player.v;
+
+            // Ground Collision
+            if (player.y + player.h > canvas.height - 70) {
+                player.y = canvas.height - 70 - player.h;
+                player.v = 0;
+                player.onGround = true;
+            }
+
+            // Draw Player (Jittery Square)
+            ctx.save();
+            if(!player.onGround && mode === 'floor') ctx.translate(0, Math.sin(Date.now()*0.1)*5);
+            drawScribble(player.x, player.y, player.x + 30, player.y, player.color);
+            drawScribble(player.x + 30, player.y, player.x + 30, player.y + 30, player.color);
+            drawScribble(player.x + 30, player.y + 30, player.x, player.y + 30, player.color);
+            drawScribble(player.x, player.y + 30, player.x, player.y, player.color);
+            ctx.restore();
+
+            // Obstacles
+            obs.forEach((o, i) => {
+                o.x -= speed;
+                if (o.type === 'spike') {
+                    drawSpike(o.x, canvas.height - 70, "#ff0044");
+                    // Collision
+                    if (player.x + 25 > o.x && player.x < o.x + 25 && player.y + 30 > canvas.height - 110) {
+                        gameRunning = false; menu.classList.remove('hidden');
+                    }
+                } else {
+                    drawScribble(o.x, canvas.height - 70, o.x, canvas.height - 70 - o.h, "#fff");
+                    drawScribble(o.x, canvas.height - 70 - o.h, o.x + 40, canvas.height - 70 - o.h, "#fff");
+                    drawScribble(o.x + 40, canvas.height - 70 - o.h, o.x + 40, canvas.height - 70, "#fff");
+                    // Collision
+                    if (player.x + 30 > o.x && player.x < o.x + 40 && player.y + 30 > canvas.height - 70 - o.h) {
+                        gameRunning = false; menu.classList.remove('hidden');
+                    }
+                }
+                
+                if (o.x < -100) {
+                    o.x = canvas.width + Math.random() * 500;
+                }
+            });
+
+            requestAnimationFrame(loop);
+        }
+
+        window.onmousedown = window.ontouchstart = () => isPressing = true;
+        window.onmouseup = window.ontouchend = () => isPressing = false;
+        window.onkeydown = (e) => { if(e.code === 'Space') isPressing = true; };
+        window.onkeyup = (e) => { if(e.code === 'Space') isPressing = false; };
+    </script>
+</body>
+</html>
